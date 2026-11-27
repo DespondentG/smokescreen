@@ -108,13 +108,13 @@ dnssd() { local secs=$1; shift; (dns-sd "$@" & p=$!; sleep "$secs"; kill $p) 2>/
 # Find the phone's Wireless debugging address using macOS Bonjour.
 find_wireless() {
   local inst res host port ip
-  inst=$(dnssd 2 -B _adb-tls-connect._tcp local. | awk '/^[0-9].* Add /{print $NF; exit}')
+  inst=$(dnssd 2 -B _adb-tls-connect._tcp local. | awk '/^ *[0-9].* Add /{print $NF; exit}')
   [ -z "$inst" ] && return 1
   res=$(dnssd 2 -L "$inst" _adb-tls-connect._tcp local. | grep -o 'reached at [^ ]*' | head -1)
   host=$(echo "$res" | sed -E 's/^reached at (.*):[0-9]+$/\1/')
   port=$(echo "$res" | grep -oE '[0-9]+$')
   [ -z "$port" ] && return 1
-  ip=$(dnssd 2 -G v4 "$host" | awk '/^[0-9].* Add /{print $(NF-1); exit}')
+  ip=$(dnssd 2 -G v4 "$host" | awk '/^ *[0-9].* Add /{print $(NF-1); exit}')
   [ -z "$ip" ] && ip=$(cat "$IP_FILE" 2>/dev/null)
   [ -n "$ip" ] && echo "$ip:$port"
 }
@@ -124,6 +124,7 @@ for attempt in 1 2 3; do
   addr=$(find_wireless)
   if [ -n "$addr" ]; then
     log "found Wireless debugging at $addr"
+    found_untrusted=1
     adb connect "$addr" >>"$LOG" 2>&1
     if online "$addr"; then
       echo "${addr%:*}" >"$IP_FILE"
@@ -143,6 +144,11 @@ fi
 # 3) USB cable.
 usb=$(usb_serial)
 [ -n "$usb" ] && start_mirror "$usb" "OK_USB: Your phone is on SmokeScreen (over the USB cable)."
+
+if [ -n "$found_untrusted" ]; then
+  echo "ERROR: Your phone is on Wi-Fi but no longer trusts this Mac (this happens after a restart if Always allow wasn't ticked). Plug the phone in with USB once, tap Allow and tick Always allow from this computer, then open SmokeScreen again."
+  exit 1
+fi
 
 if adb devices | grep -q unauthorized; then
   echo "ERROR: Your phone is asking to allow debugging. Tap Allow on the phone (tick Always allow), then open SmokeScreen again."
