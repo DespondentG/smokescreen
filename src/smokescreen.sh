@@ -7,6 +7,7 @@
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 CONF_DIR="$HOME/.config/smokescreen"
 IP_FILE="$CONF_DIR/ip"
+ADDR_FILE="$CONF_DIR/last-wireless"   # last Wireless debugging ip:port that worked
 TIMEOUT_FILE="$CONF_DIR/original-screen-timeout"
 LOG="$HOME/Library/Logs/SmokeScreen.log"
 SESSION_TIMEOUT_S=1800   # phone stays awake up to 30 min idle while mirrored
@@ -128,11 +129,25 @@ for attempt in 1 2 3; do
     adb connect "$addr" >>"$LOG" 2>&1
     if online "$addr"; then
       echo "${addr%:*}" >"$IP_FILE"
+      echo "$addr" >"$ADDR_FILE"
       start_mirror "$addr" "OK_WIFI: Your phone is on SmokeScreen."
     fi
   fi
   sleep 1
 done
+
+# 1b) The phone sometimes stops announcing itself (often while its screen is off)
+# even though Wireless debugging is still on at the same port. Try the last
+# address that worked.
+last=$(cat "$ADDR_FILE" 2>/dev/null)
+if [ -n "$last" ] && [ "$last" != "$addr" ]; then
+  adb connect "$last" >>"$LOG" 2>&1
+  if online "$last"; then
+    log "phone not announcing itself; reconnected to last address $last"
+    echo "${last%:*}" >"$IP_FILE"
+    start_mirror "$last" "OK_WIFI: Your phone is on SmokeScreen."
+  fi
+fi
 
 # 2) Older Wi-Fi mode on port 5555 (works until the phone restarts).
 ip=$(cat "$IP_FILE" 2>/dev/null)
