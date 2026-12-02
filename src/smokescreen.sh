@@ -43,6 +43,11 @@ fi
 adb kill-server >/dev/null 2>&1
 adb start-server >/dev/null 2>&1
 
+# Run a command but give up after N seconds. adb connect to an address that's
+# gone (phone off the network) otherwise waits about 75 s, freezing the app.
+limit() { local secs=$1; shift; "$@" & local p=$!; (sleep "$secs"; kill $p) 2>/dev/null & local w=$!
+  wait $p 2>/dev/null; local rc=$?; { kill $w; wait $w; } 2>/dev/null; return $rc; }
+
 online() { adb devices | awk -v s="$1" 'NR>1 && $1==s && $2=="device"{f=1} END{exit !f}'; }
 usb_serial() { adb devices | awk 'NR>1 && $2=="device" && $1 !~ /:/ && $1 !~ /_adb-tls/ {print $1; exit}'; }
 
@@ -121,12 +126,12 @@ find_wireless() {
 }
 
 # 1) Wireless debugging: the phone announces itself on the network (port changes each time).
-for attempt in 1 2 3; do
+for attempt in 1 2; do
   addr=$(find_wireless)
   if [ -n "$addr" ]; then
     log "found Wireless debugging at $addr"
     found_untrusted=1
-    adb connect "$addr" >>"$LOG" 2>&1
+    limit 4 adb connect "$addr" >>"$LOG" 2>&1
     if online "$addr"; then
       echo "${addr%:*}" >"$IP_FILE"
       echo "$addr" >"$ADDR_FILE"
@@ -141,7 +146,7 @@ done
 # address that worked.
 last=$(cat "$ADDR_FILE" 2>/dev/null)
 if [ -n "$last" ] && [ "$last" != "$addr" ]; then
-  adb connect "$last" >>"$LOG" 2>&1
+  limit 4 adb connect "$last" >>"$LOG" 2>&1
   if online "$last"; then
     log "phone not announcing itself; reconnected to last address $last"
     echo "${last%:*}" >"$IP_FILE"
@@ -152,7 +157,7 @@ fi
 # 2) Older Wi-Fi mode on port 5555 (works until the phone restarts).
 ip=$(cat "$IP_FILE" 2>/dev/null)
 if [ -n "$ip" ]; then
-  adb connect "$ip:5555" >>"$LOG" 2>&1
+  limit 4 adb connect "$ip:5555" >>"$LOG" 2>&1
   online "$ip:5555" && start_mirror "$ip:5555" "OK_WIFI: Your phone is on SmokeScreen."
 fi
 
