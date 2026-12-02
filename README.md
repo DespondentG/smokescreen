@@ -20,7 +20,7 @@ It was built around a Galaxy Z Fold5, but works with any Android phone.
 ## Features
 
 - **One click.** Open SmokeScreen from Spotlight or the Dock and it finds your phone and starts mirroring.
-- **Wireless.** Uses Android's Wireless debugging and finds the phone through Bonjour, so a changing IP address or port doesn't matter. Falls back to the older port-5555 Wi-Fi mode, then to USB.
+- **Wireless.** Finds the phone through Android's Wireless debugging, then switches it to the fixed Wi-Fi port 5555. Until the phone restarts, opening SmokeScreen connects in about a second, with no searching. Falls back to USB.
 - **Phone screen stays dark.** The phone's display is off while you use it from the Mac. Closing the window turns the phone off and locks it.
 - **Fills your Mac's screen.** While mirroring, the phone lays itself out in the exact shape of your Mac's full-screen area (below the notch). Full screen fills edge to edge without stretching. This works even when a foldable is folded.
 - **Your Mac keyboard is a real keyboard.** The phone sees it as a physical keyboard (scrcpy's UHID mode), so the on-screen keyboard stays out of the way.
@@ -88,6 +88,7 @@ These settings live at the top of [`src/smokescreen.sh`](src/smokescreen.sh). Re
 
 - **The log** is at `~/Library/Logs/SmokeScreen.log`.
 - **"Couldn't find your phone":** check that Wireless debugging is on and both devices are on the same Wi-Fi. Plugging in the cable once also works.
+- **Phone on the same Wi-Fi but still not found:** turn the phone's Wi-Fi off and on. Samsung's Wi-Fi power saving can stop it answering other devices.
 - **The PIN screen shows black:** Samsung blocks mirroring of the lock screen PIN entry. Unlock on the phone, or use Smart Lock / Extend Unlock trusted places at home.
 - **The folded screen looks squashed after mirroring:** the reset didn't reach the phone. Open and close SmokeScreen once, or run `adb shell wm size reset`.
 

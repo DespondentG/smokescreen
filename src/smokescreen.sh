@@ -1,6 +1,6 @@
 #!/bin/bash
-# SmokeScreen launcher: finds the Android phone (Wireless debugging first,
-# then the older port-5555 Wi-Fi mode, then USB), wakes it so the mirror shows
+# SmokeScreen launcher: finds the Android phone (the fixed Wi-Fi port 5555
+# first, then Wireless debugging, then USB), wakes it so the mirror shows
 # a live screen, keeps the phone's own display dark, and starts scrcpy.
 # Prints one status line for the app to show.
 
@@ -99,6 +99,28 @@ start_mirror() {  # $1 = serial, $2 = message
   exit 0
 }
 
+# Switch the phone's adb to the fixed Wi-Fi port 5555 (lasts until the phone
+# restarts), so next time SmokeScreen can connect straight to ip:5555 without
+# hunting for Wireless debugging's random port. Prints the serial to use.
+fixed_port() {  # $1 = serial that is online now
+  local s=$1 ip
+  case "$s" in *:5555) echo "$s"; return ;; esac
+  case "$s" in *:*) ip=${s%:*} ;;
+    *) ip=$(adb -s "$s" shell ip -f inet addr show wlan0 2>/dev/null | awk '/inet /{sub(/\/.*/,"",$2); print $2; exit}') ;;
+  esac
+  if [ "$(adb -s "$s" shell getprop service.adb.tcp.port 2>/dev/null | tr -d '\r')" != 5555 ]; then
+    adb -s "$s" tcpip 5555 >/dev/null 2>&1   # restarts adb on the phone
+    sleep 2
+    log "switched $s to fixed port 5555"
+  fi
+  case "$s" in *:*) ;; *) limit 8 adb -s "$s" wait-for-device >/dev/null 2>&1; echo "$s"; return ;; esac
+  limit 4 adb connect "$ip:5555" >>"$LOG" 2>&1
+  if online "$ip:5555"; then echo "$ip:5555"; return; fi
+  limit 4 adb connect "$s" >>"$LOG" 2>&1   # fall back to the original connection
+  echo "$s"
+}
+go() { start_mirror "$(fixed_port "$1")" "$2"; }
+
 # If the cable is plugged in, make sure Wireless debugging is on for next time.
 usb=$(usb_serial)
 if [ -n "$usb" ]; then
@@ -125,6 +147,13 @@ find_wireless() {
   [ -n "$ip" ] && echo "$ip:$port"
 }
 
+# 0) Fixed port 5555, set up by an earlier session (until the phone restarts).
+ip=$(cat "$IP_FILE" 2>/dev/null)
+if [ -n "$ip" ]; then
+  limit 4 adb connect "$ip:5555" >>"$LOG" 2>&1
+  online "$ip:5555" && start_mirror "$ip:5555" "OK_WIFI: Your phone is on SmokeScreen."
+fi
+
 # 1) Wireless debugging: the phone announces itself on the network (port changes each time).
 for attempt in 1 2; do
   addr=$(find_wireless)
@@ -135,7 +164,7 @@ for attempt in 1 2; do
     if online "$addr"; then
       echo "${addr%:*}" >"$IP_FILE"
       echo "$addr" >"$ADDR_FILE"
-      start_mirror "$addr" "OK_WIFI: Your phone is on SmokeScreen."
+      go "$addr" "OK_WIFI: Your phone is on SmokeScreen."
     fi
   fi
   sleep 1
@@ -150,20 +179,13 @@ if [ -n "$last" ] && [ "$last" != "$addr" ]; then
   if online "$last"; then
     log "phone not announcing itself; reconnected to last address $last"
     echo "${last%:*}" >"$IP_FILE"
-    start_mirror "$last" "OK_WIFI: Your phone is on SmokeScreen."
+    go "$last" "OK_WIFI: Your phone is on SmokeScreen."
   fi
 fi
 
-# 2) Older Wi-Fi mode on port 5555 (works until the phone restarts).
-ip=$(cat "$IP_FILE" 2>/dev/null)
-if [ -n "$ip" ]; then
-  limit 4 adb connect "$ip:5555" >>"$LOG" 2>&1
-  online "$ip:5555" && start_mirror "$ip:5555" "OK_WIFI: Your phone is on SmokeScreen."
-fi
-
-# 3) USB cable.
+# 2) USB cable.
 usb=$(usb_serial)
-[ -n "$usb" ] && start_mirror "$usb" "OK_USB: Your phone is on SmokeScreen (over the USB cable)."
+[ -n "$usb" ] && go "$usb" "OK_USB: Your phone is on SmokeScreen (over the USB cable)."
 
 if [ -n "$found_untrusted" ]; then
   echo "ERROR: Your phone is on Wi-Fi but no longer trusts this Mac (this happens after a restart if Always allow wasn't ticked). Plug the phone in with USB once, tap Allow and tick Always allow from this computer, then open SmokeScreen again."
